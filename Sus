@@ -1,0 +1,306 @@
+local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/Library.lua"))()
+local ThemeManager = loadstring(game:HttpGet("https://raw.githubusercontent.com/violin-suzutsuki/LinoriaLib/main/addons/ThemeManager.lua"))()
+
+local Window = Library:CreateLib("Luna Hand made Hub", "DarkTheme")
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Camera = workspace.CurrentCamera
+local LocalPlayer = Players.LocalPlayer
+
+local Settings = {
+    MasterToggle = false,  -- 전체 On/Off
+    Aimbot = false,
+    SilentAim = false,
+    Wallbang = false,
+    ESP = false,
+    Fly = false,
+    Noclip = false,
+    FlySpeed = 50,
+    FOV = 150,
+    TargetPart = "Head",
+    TeamCheck = true,
+}
+
+-- 전체 토글 On/Off 시 모든 기능 동기화
+local function UpdateAllFeatures(state)
+    Settings.Aimbot = state
+    Settings.SilentAim = state
+    Settings.Wallbang = state
+    Settings.ESP = state
+    Settings.Fly = state
+    Settings.Noclip = state
+
+    if state then
+        StartFly()
+    else
+        StopFly()
+    end
+end
+
+-- 모바일용 예쁜 토글 버튼 만들기
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Parent = game.CoreGui
+ScreenGui.ResetOnSpawn = false
+
+local ToggleButton = Instance.new("TextButton")
+ToggleButton.Size = UDim2.new(0, 140, 0, 60)
+ToggleButton.Position = UDim2.new(0.5, -70, 0.92, -80)  -- 화면 아래 중앙
+ToggleButton.AnchorPoint = Vector2.new(0.5, 1)
+ToggleButton.BackgroundColor3 = Color3.fromRGB(80, 0, 200)  -- 보라
+ToggleButton.TextColor3 = Color3.new(1,1,1)
+ToggleButton.Text = "Luna On"
+ToggleButton.Font = Enum.Font.GothamBold
+ToggleButton.TextSize = 24
+ToggleButton.BorderSizePixel = 0
+ToggleButton.BackgroundTransparency = 0.2
+ToggleButton.AutoButtonColor = false
+
+-- 둥근 모서리 + 네온 효과
+local UICorner = Instance.new("UICorner")
+UICorner.CornerRadius = UDim.new(0, 16)
+UICorner.Parent = ToggleButton
+
+local UIGradient = Instance.new("UIGradient")
+UIGradient.Color = ColorSequence.new{
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(120, 0, 255)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(200, 100, 255))
+}
+UIGradient.Rotation = 45
+UIGradient.Parent = ToggleButton
+
+local UIStroke = Instance.new("UIStroke")
+UIStroke.Color = Color3.fromRGB(255, 200, 255)
+UIStroke.Thickness = 2
+UIStroke.Transparency = 0.4
+UIStroke.Parent = ToggleButton
+
+ToggleButton.Parent = ScreenGui
+
+-- 버튼 클릭 시 전체 토글
+ToggleButton.MouseButton1Click:Connect(function()
+    Settings.MasterToggle = not Settings.MasterToggle
+    UpdateAllFeatures(Settings.MasterToggle)
+
+    if Settings.MasterToggle then
+        ToggleButton.Text = "Luna On"
+        ToggleButton.BackgroundColor3 = Color3.fromRGB(0, 200, 100)  -- 초록으로 변경
+    else
+        ToggleButton.Text = "Luna Off"
+        ToggleButton.BackgroundColor3 = Color3.fromRGB(80, 0, 200)  -- 보라로 복귀
+    end
+end)
+
+-- PC용 Left Shift 키 토글
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.KeyCode == Enum.KeyCode.LeftShift then
+        Settings.MasterToggle = not Settings.MasterToggle
+        UpdateAllFeatures(Settings.MasterToggle)
+
+        -- 버튼 텍스트도 동기화 (모바일/PC 둘 다)
+        if Settings.MasterToggle then
+            ToggleButton.Text = "Luna On"
+            ToggleButton.BackgroundColor3 = Color3.fromRGB(0, 200, 100)
+        else
+            ToggleButton.Text = "Luna Off"
+            ToggleButton.BackgroundColor3 = Color3.fromRGB(80, 0, 200)
+        end
+    end
+end)
+
+-- 나머지 기능들 (기존과 동일)
+local function GetClosest()
+    local closest, dist = nil, math.huge
+    local mousePos = UserInputService:GetMouseLocation()
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player \~= LocalPlayer and player.Character and player.Character:FindFirstChild("Humanoid") and player.Character.Humanoid.Health > 0 then
+            if Settings.TeamCheck and player.Team == LocalPlayer.Team then continue end
+
+            local root = player.Character:FindFirstChild("HumanoidRootPart")
+            if not root then continue end
+
+            local screenPos, onScreen = Camera:WorldToViewportPoint(root.Position)
+            if not onScreen then continue end
+
+            local magnitude = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
+            if magnitude < dist and magnitude < Settings.FOV then
+                dist = magnitude
+                closest = player
+            end
+        end
+    end
+    return closest
+end
+
+local oldRaycast = workspace.Raycast
+workspace.Raycast = function(origin, direction, params)
+    if Settings.Wallbang and Settings.Aimbot then
+        local closest = GetClosest()
+        if closest and closest.Character and closest.Character:FindFirstChild(Settings.TargetPart) then
+            local targetPos = closest.Character[Settings.TargetPart].Position
+            direction = (targetPos - origin).Unit * 1000
+        end
+    end
+    return oldRaycast(origin, direction, params)
+end
+
+local oldNamecall
+oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+    local args = {...}
+    local method = getnamecallmethod()
+
+    if Settings.SilentAim and (method == "FindPartOnRayWithIgnoreList" or method == "Raycast") then
+        local closest = GetClosest()
+        if closest and closest.Character and closest.Character:FindFirstChild(Settings.TargetPart) then
+            args[1] = Ray.new(Camera.CFrame.Position, (closest.Character[Settings.TargetPart].Position - Camera.CFrame.Position).Unit * 999)
+        end
+    end
+
+    return oldNamecall(self, unpack(args))
+end)
+
+local ESPConnections = {}
+local function AddESP(player)
+    if player == LocalPlayer then return end
+
+    local box = Drawing.new("Square")
+    box.Thickness = 2
+    box.Filled = false
+    box.Transparency = 1
+    box.Color = Color3.fromRGB(255, 0, 0)
+
+    local nameTag = Drawing.new("Text")
+    nameTag.Size = 14
+    nameTag.Center = true
+    nameTag.Outline = true
+    nameTag.Color = Color3.fromRGB(255, 255, 255)
+
+    ESPConnections[player] = RunService.RenderStepped:Connect(function()
+        if not Settings.ESP or not player.Character or not player.Character:FindFirstChild("HumanoidRootPart") then
+            box.Visible = false
+            nameTag.Visible = false
+            return
+        end
+
+        local root = player.Character.HumanoidRootPart
+        local head = player.Character:FindFirstChild("Head")
+        if not head then return end
+
+        local rootPos, onScreen = Camera:WorldToViewportPoint(root.Position)
+        if not onScreen then
+            box.Visible = false
+            nameTag.Visible = false
+            return
+        end
+
+        local headPos = Camera:WorldToViewportPoint(head.Position + Vector3.new(0, 0.5, 0))
+        local legPos = Camera:WorldToViewportPoint(root.Position - Vector3.new(0, 3, 0))
+
+        box.Size = Vector2.new(1000 / rootPos.Z * 2, (headPos.Y - legPos.Y) * 1.5)
+        box.Position = Vector2.new(rootPos.X - box.Size.X / 2, legPos.Y)
+        box.Visible = true
+
+        nameTag.Text = player.Name .. " [" .. math.floor(player.Character.Humanoid.Health) .. "]"
+        nameTag.Position = Vector2.new(rootPos.X, legPos.Y - 20)
+        nameTag.Visible = true
+    end)
+end
+
+for _, p in ipairs(Players:GetPlayers()) do AddESP(p) end
+Players.PlayerAdded:Connect(AddESP)
+
+local FlyBodyVelocity, FlyBodyGyro
+local function StartFly()
+    if not LocalPlayer.Character or not LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then return end
+
+    local root = LocalPlayer.Character.HumanoidRootPart
+    FlyBodyVelocity = Instance.new("BodyVelocity")
+    FlyBodyVelocity.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+    FlyBodyVelocity.Velocity = Vector3.new()
+    FlyBodyVelocity.Parent = root
+
+    FlyBodyGyro = Instance.new("BodyGyro")
+    FlyBodyGyro.MaxTorque = Vector3.new(1e9, 1e9, 1e9)
+    FlyBodyGyro.CFrame = root.CFrame
+    FlyBodyGyro.Parent = root
+
+    LocalPlayer.Character.Humanoid.PlatformStand = true
+end
+
+local function StopFly()
+    if FlyBodyVelocity then FlyBodyVelocity:Destroy() end
+    if FlyBodyGyro then FlyBodyGyro:Destroy() end
+    if LocalPlayer.Character then
+        LocalPlayer.Character.Humanoid.PlatformStand = false
+    end
+end
+
+RunService.RenderStepped:Connect(function()
+    if Settings.Fly and FlyBodyVelocity and FlyBodyGyro then
+        local moveDir = Vector3.new()
+        if UserInputService:IsKeyDown(Enum.KeyCode.W) then moveDir += Camera.CFrame.LookVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.S) then moveDir -= Camera.CFrame.LookVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.A) then moveDir -= Camera.CFrame.RightVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.D) then moveDir += Camera.CFrame.RightVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then moveDir += Vector3.new(0,1,0) end
+        if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then moveDir -= Vector3.new(0,1,0) end
+
+        FlyBodyVelocity.Velocity = moveDir.Unit * Settings.FlySpeed * 10
+        FlyBodyGyro.CFrame = Camera.CFrame
+    end
+
+    if Settings.Noclip and LocalPlayer.Character then
+        for _, part in ipairs(LocalPlayer.Character:GetDescendants()) do
+            if part:IsA("BasePart") then
+                part.CanCollide = false
+            end
+        end
+    end
+end)
+
+local Tab = Window:NewTab("Main")
+
+local CombatSection = Tab:NewSection("Combat")
+CombatSection:NewToggle("Aimbot", "에임봇", function(v)
+    Settings.Aimbot = v
+end)
+CombatSection:NewToggle("Silent Aim", "사일런트 에임", function(v)
+    Settings.SilentAim = v
+end)
+CombatSection:NewToggle("Wallbang", "월뱅", function(v)
+    Settings.Wallbang = v
+end)
+CombatSection:NewSlider("FOV", "에임 FOV", 500, 50, function(v)
+    Settings.FOV = v
+end)
+
+local VisualSection = Tab:NewSection("Visual")
+VisualSection:NewToggle("ESP", "적 ESP", function(v)
+    Settings.ESP = v
+end)
+
+local MovementSection = Tab:NewSection("Movement")
+MovementSection:NewToggle("Fly", "플라이", function(v)
+    Settings.Fly = v
+    if v then StartFly() else StopFly() end
+end)
+MovementSection:NewSlider("Fly Speed", "플라이 속도", 200, 10, function(v)
+    Settings.FlySpeed = v
+end)
+MovementSection:NewToggle("Noclip", "노클립", function(v)
+    Settings.Noclip = v
+end)
+
+Tab:NewButton("Unload", "스크립트 종료", function()
+    for _, conn in pairs(ESPConnections) do conn:Disconnect() end
+    StopFly()
+    ScreenGui:Destroy()
+    Library:Unload()
+end)
+
+ThemeManager:ApplyToLibrary(Library)
+
+print("🌙 Luna Hand made Hub 로딩 완료! Left Shift 또는 버튼으로 On/Off")
